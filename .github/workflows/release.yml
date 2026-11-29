@@ -38,10 +38,9 @@ jobs:
       - name: Verify package version matches tag
         id: ver
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          PKG=$(python -c "import notepic_oss; print(notepic_oss.__version__)")
-          if [ "$VERSION" != "$PKG" ]; then
-            echo "Tag version '$VERSION' does not match notepic_oss.__version__ '$PKG'"
+          VERSION=$(python -c "import notepic_oss; print(notepic_oss.__version__)")
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "Tag '$GITHUB_REF_NAME' does not match package version '$VERSION'"
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -64,6 +63,7 @@ jobs:
           test "$(md-oss --version)" = "$(notepic-oss --version)"
 
       - name: Create GitHub release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
