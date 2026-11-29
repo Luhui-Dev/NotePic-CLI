@@ -1,6 +1,6 @@
 # NotePic OSS CLI
 
-> Upload images in Markdown, MDX, and HTML to Aliyun OSS, then rewrite links in place.
+> Upload images in Markdown, MDX, and HTML to Aliyun OSS, then rewrite their links.
 
 [![License](https://img.shields.io/github/license/Luhui-Dev/NotePic-OSS-CLI)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
@@ -15,7 +15,7 @@ NotePic OSS CLI 是 NotePic OSS 的命令行实现。它会扫描 Markdown / MDX
 ## 快速开始
 
 ```bash
-pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-OSS-CLI/releases/download/v1.0.0/notepic_oss-1.0.0-py3-none-any.whl"
+python -m pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-OSS-CLI/releases/download/v1.1.0/notepic_oss-1.1.0-py3-none-any.whl"
 # 编辑 .env，填入 OSS 配置
 
 notepic-oss article.md --env-file .env
@@ -45,7 +45,7 @@ Done. found=2 uploaded=1 skipped=1 failed=0
 - 支持 `.md`、`.mdx`、`.markdown`、`.html`、`.htm`。
 - 识别 Markdown 图片、HTML / MDX `<img src="...">`、引用式图片定义、Obsidian `![[image.png]]`。
 - 跳过 Markdown 围栏代码块、行内代码，以及 HTML 的 `script/style/pre/code` 和注释。
-- JPEG / WebP 按质量参数重编码，PNG 无损优化；GIF / SVG / 动画图保持原样。
+- JPEG / WebP 按质量参数重编码。PNG 在质量为 100 时无损优化，低于 100 时量化为 256 色。GIF、SVG 和动画图保持原样。
 - 使用 SHA-256 内容哈希生成对象名，重复内容不会重复上传。
 - 默认跳过已经在自家 OSS 或自定义域名上的图片。
 - 可选处理远程图片，把外链图片搬运到自己的 OSS。
@@ -54,8 +54,10 @@ Done. found=2 uploaded=1 skipped=1 failed=0
 
 需要 Python 3.9+。
 
+在 [GitHub Releases](https://github.com/Luhui-Dev/NotePic-OSS-CLI/releases/latest) 查看最新版和对应的安装命令。
+
 ```bash
-pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-OSS-CLI/releases/download/v1.0.0/notepic_oss-1.0.0-py3-none-any.whl"
+python -m pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-OSS-CLI/releases/download/v1.1.0/notepic_oss-1.1.0-py3-none-any.whl"
 ```
 
 如果需要从源码安装或参与开发：
@@ -118,7 +120,7 @@ notepic-oss article.md --output dist/article.md
 # 跳过压缩
 notepic-oss article.md --no-compress
 
-# 调整 JPEG / WebP 质量，范围 1-100，默认 85
+# 调整 JPEG / WebP / PNG 质量，范围 1-100，默认 85
 notepic-oss article.md --quality 90
 
 # 把远程图片也重新上传到自己的 OSS

@@ -49,18 +49,33 @@ jobs:
       - name: Build sdist + wheel
         run: python -m build
 
+      - name: Verify installed wheel
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          WHEEL="dist/notepic_oss-${VERSION}-py3-none-any.whl"
+          test -s "$WHEEL"
+          test -s "dist/notepic_oss-${VERSION}.tar.gz"
+          PROTOCOL=$(python -c 'from notepic_oss import PROTOCOL_VERSION; print(PROTOCOL_VERSION)')
+          python -m pip install "$WHEEL"
+          cd "$RUNNER_TEMP"
+          notepic-oss --help
+          test "$(notepic-oss --version)" = "notepic-oss $VERSION (protocol $PROTOCOL)"
+          test "$(md-oss --version)" = "$(notepic-oss --version)"
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: NotePic-OSS-CLI v${{ steps.ver.outputs.version }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            dist/*.whl
-            dist/*.tar.gz
+            dist/notepic_oss-${{ steps.ver.outputs.version }}-py3-none-any.whl
+            dist/notepic_oss-${{ steps.ver.outputs.version }}.tar.gz
           body: |
             ## Install
 
             ```bash
-            pip install notepic-oss==${{ steps.ver.outputs.version }}
+            python -m pip install "notepic-oss @ ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}/notepic_oss-${{ steps.ver.outputs.version }}-py3-none-any.whl"
             ```
