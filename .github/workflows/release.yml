@@ -29,7 +29,7 @@ jobs:
       - name: Install build tooling
         run: pip install build
 
-      - name: Verify PROTOCOL_VERSION matches NotePic-OSS-Obsidian's latest release
+      - name: Verify PROTOCOL_VERSION matches NotePic-Obsidian's latest release
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_protocol_check }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -53,7 +53,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: NotePic-OSS-CLI v${{ steps.ver.outputs.version }}
+          name: NotePic-CLI v${{ steps.ver.outputs.version }}
           generate_release_notes: true
           files: |
             dist/*.whl
