@@ -1,4 +1,4 @@
-# NotePic OSS CLI
+# NotePic CLI
 
 > Upload images in Markdown, MDX, and HTML to Aliyun OSS, then rewrite links in place.
 
@@ -8,7 +8,7 @@
 
 **Made by [@LuhuiDev](https://luhuidev.com)**
 
-NotePic OSS CLI 是 NotePic OSS 的命令行实现。它会扫描 Markdown / MDX / HTML 中的图片引用，上传到阿里云 OSS，并把文档中的本地链接改写为公网 URL。适合批量迁移文章、接入 CI、静态站点构建或服务器脚本。
+NotePic CLI 是 NotePic 的命令行工具。它会扫描 Markdown / MDX / HTML 中的图片引用，上传到阿里云 OSS，并把文档中的本地链接改写为公网 URL。适合批量迁移文章、接入 CI、静态站点构建或服务器脚本。
 
 如果你主要在 Obsidian 里写笔记，请看姊妹项目 [NotePic-Obsidian](https://github.com/Luhui-Dev/NotePic-Obsidian)。
 
