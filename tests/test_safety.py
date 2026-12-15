@@ -82,7 +82,7 @@ class SafetyTests(unittest.TestCase):
             bucket.return_value.object_exists.return_value = False
             if fail:
                 bucket.return_value.put_object.side_effect = RuntimeError("failed")
-            status = main([str(self.note), "--no-compress", *args])
+            status = main(["upload", str(self.note), "--no-compress", *args])
             request.assert_not_called()
         return status, stdout.getvalue(), stderr.getvalue(), bucket
 

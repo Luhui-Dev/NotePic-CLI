@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "notepic-oss"
 dynamic = ["version"]
-description = "Upload Markdown / MDX / HTML images to Aliyun OSS, with high-quality compression."
+description = "Upload images from Markdown, MDX, and HTML documents to any S3-compatible storage service."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Luhui Dev" }]
-keywords = ["markdown", "mdx", "html", "aliyun", "oss", "image", "compression", "cli"]
+keywords = ["markdown", "mdx", "html", "s3", "object-storage", "image", "compression", "cli"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -24,8 +24,7 @@ dependencies = [
 ]
 
 [project.scripts]
-notepic-oss = "notepic_oss.cli:main"
-md-oss = "notepic_oss.cli:main"
+notepic = "notepic_oss.cli:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "notepic_oss.__version__" }

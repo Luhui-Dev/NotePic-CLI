@@ -1,4 +1,4 @@
-"""Aliyun OSS uploader.
+"""Shared uploader for S3-compatible storage and the legacy native OSS API.
 
 Uses content-hashed filenames so that re-uploading the same image is a no-op,
 which makes runs idempotent and keeps the bucket clean.
@@ -7,6 +7,7 @@ which makes runs idempotent and keeps the bucket clean.
 from __future__ import annotations
 
 import hashlib
+import secrets
 from functools import cached_property
 
 try:
@@ -17,6 +18,7 @@ except ImportError as e:  # pragma: no cover
         "Install it with: pip install oss2"
     ) from e
 
+from . import s3
 from .config import Config
 
 # §3.4 Content-Type table — a static, platform-independent lookup so this
@@ -43,7 +45,9 @@ class OSSUploader:
         self.config = config
 
     @cached_property
-    def bucket(self) -> oss2.Bucket:
+    def bucket(self) -> oss2.Bucket | s3.S3Bucket:
+        if self.config.s3:
+            return s3.S3Bucket(self.config)
         auth = oss2.Auth(self.config.access_key_id, self.config.access_key_secret)
         return oss2.Bucket(auth, self.config.endpoint, self.config.bucket)
 
@@ -72,7 +76,26 @@ class OSSUploader:
 
         return self._build_url(key)
 
+    def probe(self) -> None:
+        """Exercise deduplication, write and read access on a unique object."""
+        prefix = self.config.prefix + "/" if self.config.prefix else ""
+        key = prefix + ".notepic-probe-" + secrets.token_hex(16)
+        if self.bucket.object_exists(key):
+            raise RuntimeError("Expected a missing probe object. Refusing to overwrite it.")
+        self.bucket.put_object(key, b"O", headers={"Content-Type": "text/plain"})
+        try:
+            if not self.bucket.object_exists(key):
+                raise RuntimeError("Cannot read the uploaded probe object.")
+        finally:
+            try:
+                self.bucket.delete_object(key)
+            except Exception as exc:
+                raise RuntimeError(f"Probe cleanup failed. Check DELETE permission and "
+                                   f"remove {key} manually. {exc}") from exc
+
     def _build_url(self, key: str) -> str:
+        if self.config.s3:
+            return s3.object_url(self.config, key, public=True)
         if self.config.custom_domain:
             domain = self.config.custom_domain
             if not domain.startswith(("http://", "https://")):
@@ -90,6 +113,8 @@ class OSSUploader:
         """Return True if the URL is already on this bucket / custom domain."""
         if not url:
             return False
+        if self.config.s3:
+            return s3.is_own_url(self.config, url)
         if self.config.custom_domain and self.config.custom_domain in url:
             return True
         host_marker = f"{self.config.bucket}."

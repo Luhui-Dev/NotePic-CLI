@@ -27,6 +27,7 @@ import urllib.request
 from pathlib import Path
 from typing import Optional, Tuple
 
+from . import __version__
 from .compressor import compress_image
 from .uploader import OSSUploader
 
@@ -388,7 +389,7 @@ class _BaseProcessor:
         if url.lower().startswith(("http://", "https://")):
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "notepic-oss/0.1 (+https://github.com/)"},
+                headers={"User-Agent": f"notepic/{__version__} (+https://github.com/Luhui-Dev/NotePic-CLI)"},
             )
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()

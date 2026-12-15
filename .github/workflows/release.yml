@@ -52,6 +52,30 @@ jobs:
       - name: Build sdist + wheel
         run: python -m build
 
+      - name: Verify installed CLI commands
+        run: |
+          python -m pip install --force-reinstall --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          notepic --version | grep -F "notepic ${{ steps.ver.outputs.version }} (protocol "
+          notepic upload --help
+          notepic up --help
+          notepic u --help
+          notepic test --help
+          notepic help
+          notepic help upload
+          notepic help up
+          notepic help test
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          notepic config get language | grep -Fx 'Language: system'
+          LC_ALL=zh_CN.UTF-8 notepic help up | grep -F '离线预览'
+          LC_ALL=en_US.UTF-8 notepic help up | grep -F 'Upload images'
+          notepic config set language zh-CN
+          notepic help up | grep -F '离线预览'
+          notepic config set language en
+          LC_ALL=zh_CN.UTF-8 notepic help upload | grep -F 'Upload images'
+          notepic config set language system
+          LC_ALL=zh_CN.UTF-8 notepic config get language | grep -F 'Resolved: zh-CN'
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
@@ -65,5 +89,9 @@ jobs:
             ## Install
 
             ```bash
-            pip install notepic-oss==${{ steps.ver.outputs.version }}
+            python -m pip install --upgrade "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/notepic_oss-${{ steps.ver.outputs.version }}-py3-none-any.whl"
+            notepic --version
+            # Optional: show help in Simplified Chinese
+            # notepic config set language zh-CN
+            notepic help upload
             ```
