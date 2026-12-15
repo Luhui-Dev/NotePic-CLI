@@ -15,7 +15,7 @@ NotePic CLI 是 NotePic 的命令行工具。它会扫描 Markdown / MDX / HTML 
 ## 快速开始
 
 ```bash
-pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-CLI/releases/download/v1.0.0/notepic_oss-1.0.0-py3-none-any.whl"
+pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-CLI/releases/download/v1.0.1/notepic_oss-1.0.1-py3-none-any.whl"
 # 编辑 .env，填入 OSS 配置
 
 notepic-oss article.md --env-file .env
@@ -45,7 +45,7 @@ Done. found=2 uploaded=1 skipped=1 failed=0
 - 支持 `.md`、`.mdx`、`.markdown`、`.html`、`.htm`。
 - 识别 Markdown 图片、HTML / MDX `<img src="...">`、引用式图片定义、Obsidian `![[image.png]]`。
 - 跳过 Markdown 围栏代码块、行内代码，以及 HTML 的 `script/style/pre/code` 和注释。
-- JPEG / WebP 按质量参数重编码，PNG 无损优化；GIF / SVG / 动画图保持原样。
+- JPEG / WebP 按质量参数重编码，PNG 在质量为 100 时无损优化，低于 100 时尝试量化为 256 色；GIF / SVG / 动画图保持原样。
 - 使用 SHA-256 内容哈希生成对象名，重复内容不会重复上传。
 - 默认跳过已经在自家 OSS 或自定义域名上的图片。
 - 可选处理远程图片，把外链图片搬运到自己的 OSS。
@@ -55,7 +55,7 @@ Done. found=2 uploaded=1 skipped=1 failed=0
 需要 Python 3.9+。
 
 ```bash
-pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-CLI/releases/download/v1.0.0/notepic_oss-1.0.0-py3-none-any.whl"
+pip install "notepic-oss @ https://github.com/Luhui-Dev/NotePic-CLI/releases/download/v1.0.1/notepic_oss-1.0.1-py3-none-any.whl"
 ```
 
 如果需要从源码安装或参与开发：
@@ -118,18 +118,29 @@ notepic-oss article.md --output dist/article.md
 # 跳过压缩
 notepic-oss article.md --no-compress
 
-# 调整 JPEG / WebP 质量，范围 1-100，默认 85
+# 调整 JPEG / WebP / PNG 质量，范围 1-100，默认 85
 notepic-oss article.md --quality 90
 
 # 把远程图片也重新上传到自己的 OSS
 notepic-oss article.md --process-remote
 
-# 预览改写结果，不写文件
-notepic-oss article.md --dry-run > preview.md
+# 离线预览本地图片的改写结果，输出到终端
+notepic-oss article.md --dry-run
+
+# 实际上传并把改写结果输出到标准输出
+notepic-oss article.md --stdout > published.md
 
 # 静默输出
 notepic-oss article.md --quiet
 ```
+
+### 从 1.0.0 升级
+
+`--dry-run` 现在只读取本地文件并计算预期 URL。它不会创建 OSS 客户端、上传、写回文件或检查对象是否存在。即使指定 `--process-remote`，外链也保留原文。预览只需 `OSS_ENDPOINT` 和 `OSS_BUCKET`，可选前缀和自定义域名。统计中的 `previewed` 是预览数量，生成的地址不保证已可访问。
+
+如果脚本原来用 `--dry-run` 上传并获取标准输出，请改用 `--stdout`。它需要正常的上传凭据，不能与 `--dry-run`、`--output` 或 `--in-place` 同用。请勿把标准输出重定向到输入文件本身。
+
+### Obsidian
 
 Obsidian wikilink 默认开启：
 
@@ -164,6 +175,10 @@ notepic-oss article.md --no-obsidian --env-file .env
 - 代码块、行内代码、HTML 跳过区域中的内容
 - MDX 中 `src={variable}` 这类 JSX 表达式
 - 非图片类型的 Obsidian 嵌入，例如 `![[some-note]]`
+- 非图片引用定义，例如 `[doc]: manual.pdf`。本地图片和引用定义只接受 png、jpg、jpeg、gif、webp、svg、avif、bmp、tif、tiff 和 ico 扩展名
+- `data-src` 等其他属性、Markdown 和 MDX 内的 HTML 注释、script、style、pre 和 code 区域
+
+仅读取和上传成功的图片会被替换。失败或跳过的引用保留原文，部分失败时其余成功项仍会写入，命令退出码为 1。
 
 ## 退出码
 

@@ -27,7 +27,10 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install build tooling
-        run: pip install build
+        run: pip install build -r requirements.txt
+
+      - name: Run offline regression tests
+        run: python -m unittest discover -s tests -v
 
       - name: Verify PROTOCOL_VERSION matches NotePic-Obsidian's latest release
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_protocol_check }}

@@ -29,8 +29,9 @@ class Config:
     custom_domain: str = ""
 
     @classmethod
-    def from_env(cls) -> "Config":
-        missing = [name for name in REQUIRED_VARS if not os.getenv(name)]
+    def from_env(cls, *, dry_run: bool = False) -> "Config":
+        required = ("OSS_ENDPOINT", "OSS_BUCKET") if dry_run else REQUIRED_VARS
+        missing = [name for name in required if not os.getenv(name)]
         if missing:
             raise EnvironmentError(
                 "Missing required environment variables: "
@@ -39,8 +40,8 @@ class Config:
             )
 
         return cls(
-            access_key_id=os.environ["OSS_ACCESS_KEY_ID"],
-            access_key_secret=os.environ["OSS_ACCESS_KEY_SECRET"],
+            access_key_id="" if dry_run else os.environ["OSS_ACCESS_KEY_ID"],
+            access_key_secret="" if dry_run else os.environ["OSS_ACCESS_KEY_SECRET"],
             endpoint=os.environ["OSS_ENDPOINT"].strip(),
             bucket=os.environ["OSS_BUCKET"].strip(),
             prefix=os.getenv("OSS_PREFIX", "").strip().strip("/"),

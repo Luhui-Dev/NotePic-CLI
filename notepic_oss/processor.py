@@ -48,9 +48,12 @@ _MD_IMAGE_RE = re.compile(
 )
 
 # <img ...>   — matches both HTML (<img src="x">) and JSX (<img src="x" />)
-_HTML_IMG_RE = re.compile(r"<img\b([^>]*)>", re.IGNORECASE)
-# Only quoted string values; JSX expressions like src={foo} are left alone.
-_HTML_SRC_RE = re.compile(r"""src\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+_HTML_IMG_RE = re.compile(r"""<img(?=\s)(?:"[^"]*"|'[^']*'|[^"'>])*>""", re.IGNORECASE)
+# Consume other quoted values whole, so text like title=' src="x"' is inert.
+_HTML_SRC_RE = re.compile(
+    r""""[^"]*"|'[^']*'|\ssrc\s*=\s*(?:"(?P<url_a>[^"]+)"|'(?P<url_b>[^']+)')""",
+    re.IGNORECASE,
+)
 
 # [label]: url   or   [label]: <url>   ...optional "title"
 _REF_DEF_RE = re.compile(
@@ -99,6 +102,11 @@ _CONTENT_TYPE_EXT = {
 }
 
 
+def _local_path(url: str) -> Path:
+    # Strip URL delimiters before decoding so a literal %23 in a filename survives.
+    return Path(urllib.parse.unquote(url.split("#", 1)[0].split("?", 1)[0]))
+
+
 def _ext_from_content_type(content_type: Optional[str]) -> Optional[str]:
     if not content_type:
         return None
@@ -124,6 +132,9 @@ _HTML_SKIP_RE = re.compile(
 )
 
 
+_MD_SKIP_RE = re.compile(_MD_CODE_RE.pattern + "|" + _HTML_SKIP_RE.pattern, _HTML_SKIP_RE.flags)
+
+
 class _BaseProcessor:
     """Shared upload / compress / cache / stats pipeline."""
 
@@ -136,15 +147,17 @@ class _BaseProcessor:
         verbose: bool = True,
         obsidian: bool = True,
         obsidian_vault: Optional[Path] = None,
+        dry_run: bool = False,
     ):
         self.uploader = uploader
         self.compress = compress
         self.quality = quality
         self.process_remote = process_remote
+        self.dry_run = dry_run
         self.verbose = verbose
         self.obsidian = obsidian
-        self._cache: dict[str, str] = {}
-        self.stats = {"found": 0, "uploaded": 0, "skipped": 0, "failed": 0}
+        self._cache: dict[str, Optional[str]] = {}
+        self.stats = {"found": 0, "uploaded": 0, "previewed": 0, "skipped": 0, "failed": 0}
 
         # Obsidian vault resolution state (lazy).
         # If the user gave us a path explicitly, use it and skip auto-detection.
@@ -182,15 +195,21 @@ class _BaseProcessor:
     def _rewrite(self, text: str, base_dir: Path) -> str:  # pragma: no cover
         raise NotImplementedError
 
+    def _replace_url(self, match: re.Match, base_dir: Path) -> str:
+        """Splice only the URL on success, preserving quotes and whitespace."""
+        group = "url_a" if match.group("url_a") is not None else "url_b"
+        new_url = self._maybe_upload(match.group(group), base_dir)
+        if new_url is None:
+            return match.group(0)
+        start, end = match.span(group)
+        return match.string[match.start():start] + new_url + match.string[end:match.end()]
+
     def _html_replace(self, match: re.Match, base_dir: Path) -> str:
-        attrs = match.group(1)
-
-        def src_sub(m: re.Match) -> str:
-            new_url = self._maybe_upload(m.group(1), base_dir)
-            return f'src="{new_url}"'
-
-        new_attrs = _HTML_SRC_RE.sub(src_sub, attrs)
-        return f"<img{new_attrs}>"
+        tag = match.group(0)
+        for attr in _HTML_SRC_RE.finditer(tag):
+            if attr.lastgroup:
+                return tag[:attr.start()] + self._replace_url(attr, base_dir) + tag[attr.end():]
+        return tag
 
     # ----------------------------------------------------------- Obsidian wikilinks
 
@@ -224,11 +243,9 @@ class _BaseProcessor:
             self.stats["failed"] += 1
             return original
 
-        new_url = self._maybe_upload(str(resolved), base_dir)
-        # If upload itself failed, _maybe_upload returns the input path. Don't
-        # write an ugly absolute local path into the document — keep the original
-        # wikilink so the user can re-run.
-        if new_url == str(resolved):
+        # The resolved filesystem path is already decoded.
+        new_url = self._maybe_upload(urllib.parse.quote(str(resolved)), base_dir)
+        if new_url is None:
             return original
 
         if size:
@@ -307,27 +324,27 @@ class _BaseProcessor:
         self._obsidian_index = index
         return index
 
-    def _maybe_upload(self, url: str, base_dir: Path) -> str:
+    def _maybe_upload(self, url: str, base_dir: Path) -> Optional[str]:
         url = url.strip()
         if not url or url.startswith(("data:", "#", "mailto:")):
-            return url
+            return None
 
         if url in self._cache:
             return self._cache[url]
 
-        is_remote = url.startswith(("http://", "https://"))
+        is_remote = url.lower().startswith(("http://", "https://"))
 
-        if is_remote and self.uploader.is_own_url(url):
-            self._log(f"  ⏭  already on OSS: {url}")
-            self._cache[url] = url
+        if not is_remote and _local_path(url).suffix.lower() not in _IMAGE_EXTS:
+            self._log(f"  ⏭  skipping non-image: {url}")
+            self._cache[url] = None
             self.stats["skipped"] += 1
-            return url
+            return None
 
-        if is_remote and not self.process_remote:
+        if is_remote and (self.dry_run or not self.process_remote or self.uploader.is_own_url(url)):
             self._log(f"  ⏭  skipping remote: {url}")
-            self._cache[url] = url
+            self._cache[url] = None
             self.stats["skipped"] += 1
-            return url
+            return None
 
         self.stats["found"] += 1
 
@@ -336,7 +353,7 @@ class _BaseProcessor:
         except Exception as e:
             self._log(f"  ⚠  read failed for {url}: {e}")
             self.stats["failed"] += 1
-            return url
+            return None
 
         original_size = len(data)
         if self.compress:
@@ -346,11 +363,14 @@ class _BaseProcessor:
                 self._log(f"  ⚠  compress failed for {url}: {e}")
 
         try:
-            new_url = self.uploader.upload(data, ext)
+            if self.dry_run:
+                new_url = self.uploader.preview_url(data, ext)
+            else:
+                new_url = self.uploader.upload(data, ext)
         except Exception as e:
             self._log(f"  ⚠  upload failed for {url}: {e}")
             self.stats["failed"] += 1
-            return url
+            return None
 
         saved = original_size - len(data)
         pct = (saved / original_size * 100) if original_size else 0
@@ -361,11 +381,11 @@ class _BaseProcessor:
             + (f"  (-{pct:.0f}%)" if saved > 0 else "")
         )
         self._cache[url] = new_url
-        self.stats["uploaded"] += 1
+        self.stats["previewed" if self.dry_run else "uploaded"] += 1
         return new_url
 
     def _read_image(self, url: str, base_dir: Path) -> Tuple[bytes, str]:
-        if url.startswith(("http://", "https://")):
+        if url.lower().startswith(("http://", "https://")):
             req = urllib.request.Request(
                 url,
                 headers={"User-Agent": "notepic-oss/0.1 (+https://github.com/)"},
@@ -380,9 +400,7 @@ class _BaseProcessor:
             )
             return data, ext
 
-        decoded = urllib.parse.unquote(url)
-        decoded = decoded.split("#", 1)[0].split("?", 1)[0]
-        path = Path(decoded)
+        path = _local_path(url)
         if not path.is_absolute():
             path = base_dir / path
         with open(path, "rb") as f:
@@ -398,10 +416,10 @@ class MarkdownProcessor(_BaseProcessor):
     """Handles ``.md`` and ``.mdx`` (MDX is a Markdown superset)."""
 
     def process(self, content: str, base_dir: Path) -> str:
-        return self._split_and_rewrite(content, base_dir, _MD_CODE_RE)
+        return self._split_and_rewrite(content, base_dir, _MD_SKIP_RE)
 
     def _rewrite(self, text: str, base_dir: Path) -> str:
-        text = _MD_IMAGE_RE.sub(lambda m: self._md_replace(m, base_dir), text)
+        text = _MD_IMAGE_RE.sub(lambda m: self._replace_url(m, base_dir), text)
         text = _HTML_IMG_RE.sub(lambda m: self._html_replace(m, base_dir), text)
         text = self._rewrite_references(text, base_dir)
         # Run Obsidian wikilinks last: their output is standard ![](...) or
@@ -410,16 +428,6 @@ class MarkdownProcessor(_BaseProcessor):
         if self.obsidian:
             text = _OBSIDIAN_IMAGE_RE.sub(lambda m: self._obsidian_replace(m, base_dir), text)
         return text
-
-    def _md_replace(self, match: re.Match, base_dir: Path) -> str:
-        alt = match.group("alt")
-        url = match.group("url_a") or match.group("url_b") or ""
-        title = match.group("title")
-        new_url = self._maybe_upload(url, base_dir)
-        if title is not None:
-            quote = match.group("quote") or '"'
-            return f"![{alt}]({new_url} {quote}{title}{quote})"
-        return f"![{alt}]({new_url})"
 
     def _rewrite_references(self, text: str, base_dir: Path) -> str:
         out_lines = []
@@ -430,10 +438,11 @@ class MarkdownProcessor(_BaseProcessor):
                 out_lines.append(line)
                 continue
             url = m.group("url_a") or m.group("url_b") or ""
-            new_url = self._maybe_upload(url, base_dir)
-            rebuilt = f"{m.group('indent')}[{m.group('label')}]: {new_url}{m.group('rest')}"
-            ending = line[len(stripped):]
-            out_lines.append(rebuilt + ending)
+            path = url.split("#", 1)[0].split("?", 1)[0]
+            if Path(path).suffix.lower() not in _IMAGE_EXTS:
+                out_lines.append(line)
+                continue
+            out_lines.append(self._replace_url(m, base_dir) + line[len(stripped):])
         return "".join(out_lines)
 
 

@@ -7,6 +7,7 @@ which makes runs idempotent and keeps the bucket clean.
 from __future__ import annotations
 
 import hashlib
+from functools import cached_property
 
 try:
     import oss2
@@ -40,11 +41,13 @@ _CONTENT_TYPES = {
 class OSSUploader:
     def __init__(self, config: Config):
         self.config = config
-        auth = oss2.Auth(config.access_key_id, config.access_key_secret)
-        self.bucket = oss2.Bucket(auth, config.endpoint, config.bucket)
 
-    def upload(self, data: bytes, ext: str) -> str:
-        """Upload bytes and return the public URL."""
+    @cached_property
+    def bucket(self) -> oss2.Bucket:
+        auth = oss2.Auth(self.config.access_key_id, self.config.access_key_secret)
+        return oss2.Bucket(auth, self.config.endpoint, self.config.bucket)
+
+    def _key_and_ext(self, data: bytes, ext: str) -> tuple[str, str]:
         ext = ext.lower()
         if not ext.startswith("."):
             ext = "." + ext
@@ -52,7 +55,16 @@ class OSSUploader:
         digest = hashlib.sha256(data).hexdigest()[:24]
         filename = f"{digest}{ext}"
         key = f"{self.config.prefix}/{filename}" if self.config.prefix else filename
+        return key, ext
 
+    def preview_url(self, data: bytes, ext: str) -> str:
+        """Derive the public URL without constructing an OSS client."""
+        key, _ = self._key_and_ext(data, ext)
+        return self._build_url(key)
+
+    def upload(self, data: bytes, ext: str) -> str:
+        """Upload bytes and return the public URL."""
+        key, ext = self._key_and_ext(data, ext)
         if not self.bucket.object_exists(key):
             content_type = _CONTENT_TYPES.get(ext)
             headers = {"Content-Type": content_type} if content_type else None

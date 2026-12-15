@@ -66,10 +66,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Suppress per-image progress logs.",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--dry-run",
         action="store_true",
-        help="Process without writing the output file. Useful for previewing.",
+        help="Preview local image URLs on stdout. No network or file writes. "
+             "Remote images stay unchanged even with --process-remote.",
+    )
+    mode.add_argument(
+        "--stdout",
+        action="store_true",
+        help="Upload images and print the rewritten document instead of writing a file.",
     )
     parser.add_argument(
         "--no-obsidian",
@@ -125,8 +132,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    if args.in_place and args.output:
-        print("Error: --in-place and --output are mutually exclusive.", file=sys.stderr)
+    if sum(map(bool, (args.in_place, args.output, args.stdout))) > 1:
+        print("Error: --in-place, --output and --stdout are mutually exclusive.", file=sys.stderr)
         return 2
 
     if args.in_place:
@@ -137,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         output_path = input_path.with_name(input_path.stem + ".oss" + input_path.suffix)
 
     try:
-        config = Config.from_env()
+        config = Config.from_env(dry_run=args.dry_run)
     except EnvironmentError as e:
         print(f"Error: {e}", file=sys.stderr)
         print("Tip: copy .env.example to .env and fill in your OSS credentials, "
@@ -160,31 +167,37 @@ def main(argv: list[str] | None = None) -> int:
         verbose=not args.quiet,
         obsidian=not args.no_obsidian,
         obsidian_vault=args.obsidian_vault,
+        dry_run=args.dry_run,
     )
 
     if not args.quiet:
         print(f"📖 Reading {input_path}", file=sys.stderr)
-    content = input_path.read_text(encoding="utf-8")
+    # Preserve CRLF and mixed line endings even on partial failures.
+    content = input_path.read_bytes().decode("utf-8")
 
     if not args.quiet:
         print("🔄 Processing images...", file=sys.stderr)
     new_content = processor.process(content, input_path.parent)
 
-    if args.dry_run:
-        if not args.quiet:
-            print("🌵 Dry run — output not written.", file=sys.stderr)
+    if args.dry_run or args.stdout:
+        if args.dry_run and not args.quiet:
+            print("Dry run — local preview only. No network or file writes.", file=sys.stderr)
         sys.stdout.write(new_content)
+    elif output_path == input_path and new_content == content:
+        if not args.quiet:
+            print("No changes to write.", file=sys.stderr)
     else:
         if not args.quiet:
             verb = "Overwriting" if output_path == input_path else "Writing"
             print(f"💾 {verb} {output_path}", file=sys.stderr)
-        output_path.write_text(new_content, encoding="utf-8")
+        output_path.write_bytes(new_content.encode("utf-8"))
 
     if not args.quiet:
         s = processor.stats
+        preview = f"previewed={s['previewed']} " if args.dry_run else ""
         print(
             f"✨ Done. found={s['found']} uploaded={s['uploaded']} "
-            f"skipped={s['skipped']} failed={s['failed']}",
+            f"{preview}skipped={s['skipped']} failed={s['failed']}",
             file=sys.stderr,
         )
 
